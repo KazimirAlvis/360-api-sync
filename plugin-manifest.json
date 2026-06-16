@@ -1,7 +1,7 @@
 {
 	"name": "360 API Sync",
 	"slug": "360-api-sync",
-	"version": "1.5.2",
+	"version": "1.5.3",
 	"download_url": "https://github.com/KazimirAlvis/360-api-sync/archive/refs/heads/main.zip",
 	"requires": "6.0",
 	"tested": "6.9",

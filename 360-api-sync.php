@@ -3,7 +3,7 @@
  * Plugin Name: 360 API Sync
  * Plugin URI: https://github.com/KazimirAlvis/360-api-sync
  * Description: Synchronizes clinic and doctor data from the PR360 API into WordPress custom post types used by the 360 medical site network.
- * Version: 1.5.2
+ * Version: 1.5.3
  * Author: PR360
  * License: GPL2+
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'API360_SYNC_VERSION', '1.5.2' );
+define( 'API360_SYNC_VERSION', '1.5.3' );
 define( 'THREESIXTY_API_SYNC_VERSION', API360_SYNC_VERSION );
 define( 'THREESIXTY_API_SYNC_PATH', plugin_dir_path( __FILE__ ) );
 define( 'THREESIXTY_API_SYNC_URL', plugin_dir_url( __FILE__ ) );
@@ -29,6 +29,7 @@ require_once THREESIXTY_API_SYNC_PATH . 'includes/doctor-sync.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/sync-log.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/cron.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/settings-page.php';
+require_once THREESIXTY_API_SYNC_PATH . 'includes/remote-sync-endpoint.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/updater.php';
 
 add_action(
@@ -36,6 +37,7 @@ add_action(
 	static function () {
 		\ThreeSixty\ApiSync\Cron::init();
 		\ThreeSixty\ApiSync\Settings_Page::init();
+		\ThreeSixty\ApiSync\Remote_Sync_Endpoint::init();
 		\ThreeSixty\ApiSync\Updater::init();
 	}
 );

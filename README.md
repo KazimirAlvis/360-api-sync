@@ -39,6 +39,17 @@ Mock file:
 - Auth headers:
     - `x-api-key: API_KEY`
     - temporary fallback: `Authorization: Bearer API_KEY` (compatibility only)
+
+## Remote Trigger Endpoint (for Lovable)
+
+- WordPress REST route:
+    - `POST /wp-json/pr360/v1/sync-pull`
+- Authentication:
+    - `x-api-key: API_KEY`
+    - Uses the same API key configured in **360 API Sync** settings for the site.
+- Behavior:
+    - Triggers `Cron::run_sync( 'remote' )`.
+    - Returns HTTP `200` on sync success, `500` on sync failure, `401` on invalid key, `503` when key is not configured.
 - State options:
     - `360_api_last_sync`
     - `360_api_sync_last_run_result`
@@ -135,7 +146,7 @@ No token UI or `wp-config.php` token is required when manifest + ZIP URLs are pu
 
 ## Development
 
-- Version: `1.5.2`
+- Version: `1.5.3`
 - Changelog: `CHANGELOG.md`
 - Main bootstrap: `360-api-sync.php`
 - Lint check:

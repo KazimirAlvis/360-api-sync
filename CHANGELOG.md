@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3
+
+- Added the remote sync trigger REST endpoint at `POST /wp-json/pr360/v1/sync-pull` for Lovable and other external orchestrators.
+- Uses the configured `x-api-key` and returns sync status so multiple sites can be triggered from one app.
+
 ## 1.5.2
 
 - Added additional address meta aliases (`city`, `state`, `zip`, `lat`, `lng`, `latitude`, `longitude`) so admin field groups and map templates using different key names are populated.
