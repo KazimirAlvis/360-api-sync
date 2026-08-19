@@ -115,7 +115,11 @@ Doctor identity key: `doctor_id` (with `doctor_slug` used for URL/temporary comp
 
 ### Run status and cursor rules
 
-Runs are classified as `success`, `warning`, `retryable_entity_failure`, or `fatal_failure`. Only success and genuinely non-blocking warning runs may advance `360_api_last_sync`. Entity persistence, required media, relationship, or reconciliation failures are retryable and prevent advancement. Dry runs never advance it.
+Runs are classified as `success`, `warning`, `retryable_entity_failure`, or `fatal_failure`. Only success and genuinely non-blocking warning runs may advance `360_api_last_sync`. Post persistence, required canonical metadata, relationship, reconciliation, transport, database, and lock failures are retryable or fatal and prevent advancement. Dry runs never advance it.
+
+Malformed individual clinic/doctor rows are rejected and reported as data-quality warnings; they do not prevent otherwise valid entities from synchronizing. Optional media is security-validated independently: unsafe URLs, SVG, oversized files, and invalid raster content are rejected and reported, while the canonical entity persists without a new image (and an existing usable image is retained). Optional media failure alone does not block the global cursor.
+
+Every attempted sync has a public run ID recorded in its result, lock diagnostics, and sync log. This identifier is separate from the private lock-owner token.
 
 ### Field presence semantics
 

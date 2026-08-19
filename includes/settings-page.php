@@ -316,6 +316,7 @@ class Settings_Page {
 					<thead>
 					<tr>
 						<th><?php esc_html_e( 'ID', '360-api-sync' ); ?></th>
+						<th><?php esc_html_e( 'Run ID', '360-api-sync' ); ?></th>
 						<th><?php esc_html_e( 'Sync Time (UTC)', '360-api-sync' ); ?></th>
 						<th><?php esc_html_e( 'Context', '360-api-sync' ); ?></th>
 						<th><?php esc_html_e( 'Clinics Processed', '360-api-sync' ); ?></th>
@@ -334,6 +335,7 @@ class Settings_Page {
 						?>
 						<tr>
 							<td><?php echo esc_html( (string) ( $run['id'] ?? '' ) ); ?></td>
+							<td><?php echo esc_html( (string) ( $run['run_id'] ?? '' ) ); ?></td>
 							<td><?php echo esc_html( (string) ( $run['sync_time'] ?? '' ) ); ?></td>
 							<td><?php echo esc_html( (string) ( $run['context'] ?? '' ) ); ?></td>
 							<td><?php echo esc_html( (string) ( $run['clinics_processed'] ?? 0 ) ); ?></td>

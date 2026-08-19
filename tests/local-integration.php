@@ -127,6 +127,7 @@ try {
 	$held = Sync_Lock::acquire( 'integration-test' );
 	$conflict = ThreeSixty\ApiSync\Cron::run_sync( 'manual' );
 	stage1_expect( 'conflict' === $conflict['status'], 'active lock produces conflict' );
+	stage1_expect( ! empty( $conflict['run_id'] ) && empty( $conflict['lock']['owner'] ), 'conflict exposes run ID but not owner token' );
 	stage1_expect( 'cursor-before-conflict' === get_option( '360_api_last_sync' ), 'lock conflict does not advance cursor' );
 	Sync_Lock::release( $held['owner'] );
 

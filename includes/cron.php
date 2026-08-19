@@ -54,30 +54,32 @@ class Cron {
 	 * @return array<string,mixed>
 	 */
 	public static function run_sync( string $context = 'manual' ): array {
-		$lock = Sync_Lock::acquire( $context );
+		$run_id = wp_generate_uuid4();
+		$lock = Sync_Lock::acquire( $context, $run_id );
 		if ( empty( $lock['acquired'] ) ) {
 			$result = array(
 				'success' => false,
 				'status'  => 'conflict',
 				'error'   => 'A synchronization run is already active.',
 				'context' => $context,
+				'run_id'  => $run_id,
 				'lock'    => $lock['state'],
 				'cursor_advanced' => false,
 			);
-			Sync_Log::log_run( array( 'context' => $context, 'errors' => array( $result['error'] ) ) );
+			Sync_Log::log_run( array( 'run_id' => $run_id, 'context' => $context, 'errors' => array( $result['error'] ) ) );
 			update_option( '360_api_sync_last_run_result', $result, false );
 			return $result;
 		}
 
 		try {
-			return self::run_locked_sync( $context, $lock['state'], (string) $lock['owner'] );
+			return self::run_locked_sync( $context, $run_id, $lock['state'], (string) $lock['owner'] );
 		} finally {
 			Sync_Lock::release( (string) $lock['owner'] );
 		}
 	}
 
 	/** @param array<string,mixed> $lock_state @return array<string,mixed> */
-	private static function run_locked_sync( string $context, array $lock_state, string $lock_owner ): array {
+	private static function run_locked_sync( string $context, string $run_id, array $lock_state, string $lock_owner ): array {
 		$api_client  = new Api_Client();
 		$clinic_sync = new Clinic_Sync();
 		$doctor_sync = new Doctor_Sync();
@@ -91,7 +93,7 @@ class Cron {
 			return Sync_Lock::renew( $lock_owner );
 		};
 		if ( ! $heartbeat() ) {
-			return self::lock_lost_result( $context, $lock_state );
+			return self::lock_lost_result( $context, $run_id, $lock_state );
 		}
 
 		$payload = $api_client->get_sync_payload();
@@ -115,6 +117,7 @@ class Cron {
 			$errors = array( $error_message );
 			Sync_Log::log_run(
 				array(
+					'run_id'             => $run_id,
 					'context'           => $context,
 					'clinics_processed' => 0,
 					'doctors_processed' => 0,
@@ -128,6 +131,7 @@ class Cron {
 				'status'  => Run_Status::FATAL,
 				'error'   => $payload->get_error_message(),
 				'context' => $context,
+				'run_id'  => $run_id,
 				'lock'    => $lock_state,
 				'cursor_advanced' => false,
 			);
@@ -137,13 +141,14 @@ class Cron {
 
 		$clinics = $payload['clinics'] ?? array();
 		if ( ! $heartbeat() ) {
-			return self::lock_lost_result( $context, $lock_state );
+			return self::lock_lost_result( $context, $run_id, $lock_state );
 		}
 		if ( ! is_array( $clinics ) || empty( $clinics ) ) {
 			$warning = 'WARNING: Sync aborted because API payload contained no clinics. Last sync cursor was not advanced.';
 
 			Sync_Log::log_run(
 				array(
+					'run_id'             => $run_id,
 					'context'           => $context,
 					'clinics_processed' => 0,
 					'doctors_processed' => 0,
@@ -157,6 +162,7 @@ class Cron {
 				'status'  => Run_Status::FATAL,
 				'warning' => $warning,
 				'context' => $context,
+				'run_id'  => $run_id,
 				'lock'    => $lock_state,
 				'cursor_advanced' => false,
 			);
@@ -170,6 +176,7 @@ class Cron {
 			$error = sprintf( 'ERROR: Sync aborted because clinics payload exceeded safety threshold (%d > 2000).', $clinic_count );
 			Sync_Log::log_run(
 				array(
+					'run_id'             => $run_id,
 					'context'           => $context,
 					'clinics_processed' => 0,
 					'doctors_processed' => 0,
@@ -183,6 +190,7 @@ class Cron {
 				'status'  => Run_Status::FATAL,
 				'error'   => $error,
 				'context' => $context,
+				'run_id'  => $run_id,
 				'lock'    => $lock_state,
 				'cursor_advanced' => false,
 			);
@@ -193,12 +201,12 @@ class Cron {
 
 		$clinic_result = $clinic_sync->sync( $clinics, $effective_last_sync, $dry_run, $heartbeat );
 		if ( ! $heartbeat() ) {
-			return self::lock_lost_result( $context, $lock_state );
+			return self::lock_lost_result( $context, $run_id, $lock_state );
 		}
 		$snapshot_complete = Snapshot_Guard::is_complete( $payload );
 		$doctor_result = $doctor_sync->sync( $clinics, $effective_last_sync, $dry_run, $snapshot_complete, $heartbeat );
 		if ( ! $heartbeat() ) {
-			return self::lock_lost_result( $context, $lock_state );
+			return self::lock_lost_result( $context, $run_id, $lock_state );
 		}
 		$clinic_errors = is_array( $clinic_result['errors'] ?? null ) ? $clinic_result['errors'] : array();
 		$doctor_errors = is_array( $doctor_result['errors'] ?? null ) ? $doctor_result['errors'] : array();
@@ -235,6 +243,7 @@ class Cron {
 			'success'       => Run_Status::advances_cursor( $run_status ),
 			'status'        => $run_status,
 			'context'       => $context,
+			'run_id'        => $run_id,
 			'clinic_result' => $clinic_result,
 			'doctor_result' => $doctor_result,
 			'dry_run'       => $dry_run,
@@ -249,6 +258,7 @@ class Cron {
 
 		Sync_Log::log_run(
 			array(
+				'run_id'             => $run_id,
 				'context'           => $context,
 				'clinics_processed' => (int) ( $clinic_result['processed'] ?? 0 ),
 				'doctors_processed' => (int) ( $doctor_result['processed'] ?? 0 ),
@@ -263,16 +273,17 @@ class Cron {
 	}
 
 	/** @param array<string,mixed> $lock_state @return array<string,mixed> */
-	private static function lock_lost_result( string $context, array $lock_state ): array {
+	private static function lock_lost_result( string $context, string $run_id, array $lock_state ): array {
 		$result = array(
 			'success' => false,
 			'status' => Run_Status::FATAL,
 			'error' => 'Synchronization lock ownership was lost; the run was aborted.',
 			'context' => $context,
+			'run_id' => $run_id,
 			'lock' => $lock_state,
 			'cursor_advanced' => false,
 		);
-		Sync_Log::log_run( array( 'context' => $context, 'errors' => array( $result['error'] ) ) );
+		Sync_Log::log_run( array( 'run_id' => $run_id, 'context' => $context, 'errors' => array( $result['error'] ) ) );
 		update_option( '360_api_sync_last_run_result', $result, false );
 		return $result;
 	}

@@ -26,6 +26,7 @@ class Doctor_Sync {
 			'temporary_created' => 0,
 			'temporary_upgraded' => 0,
 			'images_imported'=> 0,
+			'media_failures' => array(),
 			'missing_clinic' => 0,
 			'errors'         => array(),
 			'retryable_failures' => array(),
@@ -102,7 +103,7 @@ class Doctor_Sync {
 				$doctor_title = sanitize_text_field( (string) ( $doctor['title'] ?? '' ) );
 				if ( '' === $doctor_slug && '' === $doctor_name ) {
 					$results['skipped_invalid']++;
-					$results['retryable_failures'][] = 'Doctor record skipped: missing both doctor_slug and doctor_name.';
+					$results['warnings'][] = sprintf( 'Doctor record %s skipped: missing both doctor_slug and doctor_name.', '' !== $doctor_id ? $doctor_id : '[no identifier]' );
 					continue;
 				}
 
@@ -271,7 +272,9 @@ class Doctor_Sync {
 					$image_slug    = '' !== $doctor_slug ? $doctor_slug : 'temp-doc-' . substr( $temp_key, 0, 12 );
 					$image_id = Image_Importer::import_doctor_photo( (string) $doctor['photo_url'], $image_org_key, $image_slug, (int) $post_id );
 					if ( is_wp_error( $image_id ) ) {
-						$results['retryable_failures'][] = sprintf( 'Doctor image import failed: %s', $image_id->get_error_message() );
+						$media_warning = sprintf( 'Doctor %s image rejected: %s', '' !== $doctor_id ? $doctor_id : $doctor_slug, $image_id->get_error_message() );
+						$results['media_failures'][] = $media_warning;
+						$results['warnings'][] = $media_warning;
 					} elseif ( function_exists( 'set_post_thumbnail' ) && $image_id > 0 ) {
 						$results['images_imported']++;
 						set_post_thumbnail( (int) $post_id, (int) $image_id );

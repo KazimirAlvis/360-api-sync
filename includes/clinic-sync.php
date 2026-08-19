@@ -29,6 +29,7 @@ class Clinic_Sync {
 			'temporary_created' => 0,
 			'temporary_upgraded' => 0,
 			'images_imported'=> 0,
+			'media_failures' => array(),
 			'errors'         => array(),
 			'retryable_failures' => array(),
 			'warnings'       => array(),
@@ -61,13 +62,15 @@ class Clinic_Sync {
 				$results['skipped_invalid']++;
 				$results['invalid_clinics']++;
 				$invalid_missing_required++;
+				$results['warnings'][] = 'Clinic record skipped: missing both organization_id and clinic name.';
 				continue;
 			}
 
 			// Skip clinics with no name — prevents "Temporary Clinic xxxxxxxx" records.
 			if ( '' === $clinic_name ) {
+				$results['skipped_invalid']++;
 				$results['invalid_clinics']++;
-				$results['retryable_failures'][] = sprintf(
+				$results['warnings'][] = sprintf(
 					'Clinic with organization_id "%s" skipped — missing clinic name.',
 					$organization_id
 				);
@@ -82,8 +85,9 @@ class Clinic_Sync {
 
 			// Skip clinics with no organization_id — do not create temporary records.
 			if ( $is_temporary_input ) {
+				$results['skipped_invalid']++;
 				$results['invalid_clinics']++;
-				$results['retryable_failures'][] = sprintf(
+				$results['warnings'][] = sprintf(
 					'Clinic "%s" skipped — missing organization_id.',
 					'' !== $clinic_name ? $clinic_name : 'unknown'
 				);
@@ -248,7 +252,9 @@ class Clinic_Sync {
 				$image_org_key = '' !== $organization_id ? $organization_id : 'temp-' . substr( $temp_key, 0, 12 );
 				$image_id = Image_Importer::import_clinic_logo( (string) $clinic['logo_url'], $image_org_key, (int) $post_id );
 				if ( is_wp_error( $image_id ) ) {
-					$results['retryable_failures'][] = sprintf( 'Clinic image import failed: %s', $image_id->get_error_message() );
+					$media_warning = sprintf( 'Clinic %s image rejected: %s', $organization_id, $image_id->get_error_message() );
+					$results['media_failures'][] = $media_warning;
+					$results['warnings'][] = $media_warning;
 				} elseif ( function_exists( 'set_post_thumbnail' ) && $image_id > 0 ) {
 					$results['images_imported']++;
 					set_post_thumbnail( (int) $post_id, (int) $image_id );
@@ -266,7 +272,7 @@ class Clinic_Sync {
 		}
 
 		if ( $invalid_missing_required > 0 ) {
-			$results['retryable_failures'][] = sprintf(
+			$results['warnings'][] = sprintf(
 				'%d invalid clinic records skipped (missing required fields).',
 				$invalid_missing_required
 			);

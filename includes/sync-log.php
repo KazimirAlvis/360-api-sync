@@ -23,6 +23,7 @@ class Sync_Log {
 
 		$sql = "CREATE TABLE {$table_name} (
 			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			run_id VARCHAR(36) NOT NULL DEFAULT '',
 			sync_time DATETIME NOT NULL,
 			context VARCHAR(20) NOT NULL DEFAULT 'manual',
 			clinics_processed INT(11) UNSIGNED NOT NULL DEFAULT 0,
@@ -52,6 +53,7 @@ class Sync_Log {
 		$wpdb->insert(
 			self::table_name(),
 			array(
+				'run_id'             => sanitize_text_field( (string) ( $payload['run_id'] ?? '' ) ),
 				'sync_time'          => gmdate( 'Y-m-d H:i:s' ),
 				'context'            => sanitize_key( (string) ( $payload['context'] ?? 'manual' ) ),
 				'clinics_processed'  => max( 0, (int) ( $payload['clinics_processed'] ?? 0 ) ),
@@ -59,7 +61,7 @@ class Sync_Log {
 				'images_imported'    => max( 0, (int) ( $payload['images_imported'] ?? 0 ) ),
 				'errors'             => wp_json_encode( array_values( array_map( 'strval', $errors ) ) ),
 			),
-			array( '%s', '%s', '%d', '%d', '%d', '%s' )
+			array( '%s', '%s', '%s', '%d', '%d', '%d', '%s' )
 		);
 	}
 

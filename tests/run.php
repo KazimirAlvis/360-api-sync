@@ -68,10 +68,12 @@ require dirname( __DIR__ ) . '/includes/remote-auth.php';
 
 function expect_true( $condition, $message ) { if ( ! $condition ) { throw new RuntimeException( $message ); } }
 
-$first = \ThreeSixty\ApiSync\Sync_Lock::acquire( 'cron' );
+$first = \ThreeSixty\ApiSync\Sync_Lock::acquire( 'cron', 'run-123' );
 $second = \ThreeSixty\ApiSync\Sync_Lock::acquire( 'remote' );
 expect_true( $first['acquired'] && ! $second['acquired'], 'overlapping lock rejected' );
+expect_true( 'run-123' === $first['state']['run_id'] && ! isset( $first['state']['owner'] ), 'run ID is public but owner token is private' );
 expect_true( \ThreeSixty\ApiSync\Sync_Lock::renew( $first['owner'] ), 'owner renews lock' );
+expect_true( \ThreeSixty\ApiSync\Sync_Lock::renew( $first['owner'] ), 'owner renews lock twice without clock advancement' );
 expect_true( ! \ThreeSixty\ApiSync\Sync_Lock::renew( 'not-the-owner' ), 'non-owner renewal rejected' );
 $after_renewal_overlap = \ThreeSixty\ApiSync\Sync_Lock::acquire( 'remote' );
 expect_true( ! $after_renewal_overlap['acquired'], 'overlap rejected after renewal' );
@@ -83,6 +85,7 @@ expect_true( $recovered['acquired'], 'stale lock recovered' );
 \ThreeSixty\ApiSync\Sync_Lock::release( $recovered['owner'] );
 
 expect_true( \ThreeSixty\ApiSync\Run_Status::WARNING === \ThreeSixty\ApiSync\Run_Status::classify( array(), array(), array( 'notice' ) ), 'warning classification' );
+expect_true( \ThreeSixty\ApiSync\Run_Status::WARNING === \ThreeSixty\ApiSync\Run_Status::classify( array( 'media_failures' => array( 'rejected' ) ), array(), array( 'optional media rejected' ) ), 'optional media warning is non-blocking' );
 expect_true( \ThreeSixty\ApiSync\Run_Status::advances_cursor( \ThreeSixty\ApiSync\Run_Status::SUCCESS ), 'success advances cursor' );
 expect_true( ! \ThreeSixty\ApiSync\Run_Status::advances_cursor( \ThreeSixty\ApiSync\Run_Status::RETRYABLE ), 'retryable blocks cursor' );
 expect_true( ! \ThreeSixty\ApiSync\Run_Status::should_advance_cursor( \ThreeSixty\ApiSync\Run_Status::SUCCESS, true ), 'dry run blocks cursor' );

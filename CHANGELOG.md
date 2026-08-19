@@ -2,6 +2,9 @@
 
 ## Unreleased — Stage 1 sync safety
 
+- Added per-run IDs across results, lock diagnostics, logs, and admin reporting.
+- Fixed false lock loss when multiple owner heartbeats occur within one second by adding an atomic monotonic renewal sequence.
+- Classified malformed individual entities and optional media rejection as explicit non-blocking warnings while retaining strict validation and blocking canonical persistence failures.
 - Added atomic owner-token synchronization locking with expiry, stale recovery, conflict responses, and safe `finally` release.
 - Disabled missing-doctor reconciliation unless an explicit boolean `snapshot_complete` marker proves a complete authoritative payload.
 - Added explicit run classifications and blocked cursor advancement for retryable entity, relationship, media, cleanup, and fatal failures.
