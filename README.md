@@ -184,7 +184,7 @@ No token UI or `wp-config.php` token is required when manifest + ZIP URLs are pu
 
 ## Development
 
-- Version: `1.5.3`
+- Version: `1.5.4`
 - Changelog: `CHANGELOG.md`
 - Main bootstrap: `360-api-sync.php`
 - Lint check:

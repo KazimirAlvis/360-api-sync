@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Stage 1 sync safety
+## 1.5.4 — Stage 1 sync safety
 
 - Added per-run IDs across results, lock diagnostics, logs, and admin reporting.
 - Fixed false lock loss when multiple owner heartbeats occur within one second by adding an atomic monotonic renewal sequence.
