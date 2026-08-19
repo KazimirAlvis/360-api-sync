@@ -68,11 +68,14 @@ class Cron {
 			);
 			Sync_Log::log_run( array( 'run_id' => $run_id, 'context' => $context, 'errors' => array( $result['error'] ) ) );
 			update_option( '360_api_sync_last_run_result', $result, false );
+			do_action( 'global360_sync_completed', $result );
 			return $result;
 		}
 
 		try {
-			return self::run_locked_sync( $context, $run_id, $lock['state'], (string) $lock['owner'] );
+			$result = self::run_locked_sync( $context, $run_id, $lock['state'], (string) $lock['owner'] );
+			do_action( 'global360_sync_completed', $result );
+			return $result;
 		} finally {
 			Sync_Lock::release( (string) $lock['owner'] );
 		}
@@ -268,7 +271,6 @@ class Cron {
 		);
 
 		update_option( '360_api_sync_last_run_result', $result, false );
-
 		return $result;
 	}
 

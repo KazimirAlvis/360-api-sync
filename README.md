@@ -1,5 +1,7 @@
 # 360 API Sync
 
+> Stage 2 responsibility note: API Sync remains the upstream transport and canonical writer. When **360 Platform Core** is active, relationship persistence and entity/sync lifecycle events use the Core contract while legacy compatibility writes remain intact.
+
 Repository: https://github.com/KazimirAlvis/360-api-sync
 
 ## Plugin Overview

@@ -234,6 +234,9 @@ class Clinic_Sync {
 			}
 
 			$this->save_meta( (int) $post_id, $clinic, $organization_id, $temp_key );
+			if ( function_exists( 'global360_platform' ) ) {
+				global360_platform()->entity_updated( 'clinic', (int) $post_id, array( 'source' => 'api_sync' ) );
+			}
 
 			if ( $is_temporary_input ) {
 				$results['warnings'][] = 'Clinic missing organization_id — created as temporary record.';

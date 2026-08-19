@@ -244,6 +244,9 @@ class Doctor_Sync {
 				}
 
 				$linked_to_clinic = $this->save_meta( (int) $post_id, $doctor, $doctor_slug, $temp_key );
+				if ( function_exists( 'global360_platform' ) ) {
+					global360_platform()->entity_updated( 'doctor', (int) $post_id, array( 'source' => 'api_sync' ) );
+				}
 				if ( $is_temporary_input ) {
 					$results['warnings'][] = 'Doctor missing doctor_slug — created as temporary record.';
 				}
@@ -572,9 +575,13 @@ class Doctor_Sync {
 
 		$clinic_post_id = $this->find_clinic_post_id( $organization_id );
 		if ( $clinic_post_id > 0 ) {
-			update_post_meta( $post_id, '_360_clinic_post_id', $clinic_post_id );
-			update_post_meta( $post_id, 'clinic_post_id', $clinic_post_id );
-			update_post_meta( $post_id, 'clinic_id', array( (int) $clinic_post_id ) );
+			if ( function_exists( 'global360_platform' ) ) {
+				global360_platform()->relationships()->set_clinics_for_doctor( $post_id, array( (int) $clinic_post_id ) );
+			} else {
+				update_post_meta( $post_id, '_360_clinic_post_id', $clinic_post_id );
+				update_post_meta( $post_id, 'clinic_post_id', $clinic_post_id );
+				update_post_meta( $post_id, 'clinic_id', array( (int) $clinic_post_id ) );
+			}
 
 			$clinic_address = sanitize_text_field( (string) get_post_meta( $clinic_post_id, 'clinic_address', true ) );
 			if ( '' !== $clinic_address ) {
