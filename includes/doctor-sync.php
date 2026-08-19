@@ -12,7 +12,7 @@ class Doctor_Sync {
 	 * @param array<int,array<string,mixed>> $clinics
 	 * @return array<string,mixed>
 	 */
-	public function sync( array $clinics, string $last_sync = '', bool $dry_run = false ): array {
+	public function sync( array $clinics, string $last_sync = '', bool $dry_run = false, bool $snapshot_complete = false, ?callable $heartbeat = null ): array {
 		$settings  = Api_Client::get_settings();
 		$site_slug = sanitize_title( (string) ( $settings['site_slug'] ?? '' ) );
 
@@ -28,6 +28,7 @@ class Doctor_Sync {
 			'images_imported'=> 0,
 			'missing_clinic' => 0,
 			'errors'         => array(),
+			'retryable_failures' => array(),
 			'warnings'       => array(),
 			'max_updated_at' => '',
 		);
@@ -40,7 +41,12 @@ class Doctor_Sync {
 		$seen_doctor_ids   = array();
 		$seen_doctor_slugs = array();
 
+		$heartbeat_counter = 0;
 		foreach ( $clinics as $clinic ) {
+			if ( $heartbeat && ! $heartbeat() ) {
+				$results['errors'][] = 'Synchronization lock ownership was lost during doctor processing.';
+				break;
+			}
 			if ( ! is_array( $clinic ) ) {
 				continue;
 			}
@@ -75,6 +81,10 @@ class Doctor_Sync {
 			$used_post_ids          = array();
 
 			foreach ( $doctors as $doctor ) {
+				if ( $heartbeat && 0 === $heartbeat_counter++ % 25 && ! $heartbeat() ) {
+					$results['errors'][] = 'Synchronization lock ownership was lost during doctor processing.';
+					break 2;
+				}
 				if ( ! is_array( $doctor ) ) {
 					continue;
 				}
@@ -92,7 +102,7 @@ class Doctor_Sync {
 				$doctor_title = sanitize_text_field( (string) ( $doctor['title'] ?? '' ) );
 				if ( '' === $doctor_slug && '' === $doctor_name ) {
 					$results['skipped_invalid']++;
-					$results['warnings'][] = 'Doctor record skipped: missing both doctor_slug and doctor_name.';
+					$results['retryable_failures'][] = 'Doctor record skipped: missing both doctor_slug and doctor_name.';
 					continue;
 				}
 
@@ -137,7 +147,9 @@ class Doctor_Sync {
 					$results['max_updated_at'] = $item_updated_at;
 				}
 
-				if ( $this->is_unchanged_since( $item_updated_at, $last_sync ) ) {
+				$doctor_is_active = $this->is_api_doctor_active( $doctor );
+				$photo_clear_requested = array_key_exists( 'photo_url', $doctor ) && ( null === $doctor['photo_url'] || '' === $doctor['photo_url'] );
+				if ( $doctor_is_active && $this->is_unchanged_since( $item_updated_at, $last_sync ) && ! $photo_clear_requested ) {
 					$results['skipped_unchanged']++;
 					continue;
 				}
@@ -154,7 +166,6 @@ class Doctor_Sync {
 					$post_id          = $this->find_doctor_post_id( $doctor_slug, $doctor_id, $allow_slug_match );
 				}
 
-				$doctor_is_active = $this->is_api_doctor_active( $doctor );
 				if ( ! $doctor_is_active ) {
 					if ( $post_id > 0 ) {
 						if ( $dry_run ) {
@@ -247,7 +258,7 @@ class Doctor_Sync {
 
 				if ( ! $linked_to_clinic ) {
 					$results['missing_clinic']++;
-					$results['warnings'][] = sprintf( 'Doctor %s missing clinic for organization_id %s', $post_data['post_name'], sanitize_text_field( (string) ( $doctor['organization_id'] ?? '' ) ) );
+					$results['retryable_failures'][] = sprintf( 'Doctor %s missing clinic for organization_id %s', $post_data['post_name'], sanitize_text_field( (string) ( $doctor['organization_id'] ?? '' ) ) );
 				}
 
 				if ( $post_id > 0 ) {
@@ -255,12 +266,12 @@ class Doctor_Sync {
 				}
 
 				$doctor_org_id = sanitize_text_field( (string) ( $doctor['organization_id'] ?? '' ) );
-				if ( ! empty( $doctor['photo_url'] ) ) {
+				if ( array_key_exists( 'photo_url', $doctor ) && ! empty( $doctor['photo_url'] ) ) {
 					$image_org_key = '' !== $doctor_org_id ? $doctor_org_id : 'temp-' . substr( $temp_key, 0, 12 );
 					$image_slug    = '' !== $doctor_slug ? $doctor_slug : 'temp-doc-' . substr( $temp_key, 0, 12 );
 					$image_id = Image_Importer::import_doctor_photo( (string) $doctor['photo_url'], $image_org_key, $image_slug, (int) $post_id );
 					if ( is_wp_error( $image_id ) ) {
-						$results['warnings'][] = sprintf( 'Doctor image import failed: %s', $image_id->get_error_message() );
+						$results['retryable_failures'][] = sprintf( 'Doctor image import failed: %s', $image_id->get_error_message() );
 					} elseif ( function_exists( 'set_post_thumbnail' ) && $image_id > 0 ) {
 						$results['images_imported']++;
 						set_post_thumbnail( (int) $post_id, (int) $image_id );
@@ -268,13 +279,20 @@ class Doctor_Sync {
 						update_post_meta( (int) $post_id, 'doctor_photo', (int) $image_id );
 						update_post_meta( (int) $post_id, 'doctor_photo_url', esc_url_raw( (string) $doctor['photo_url'] ) );
 					}
+				} elseif ( array_key_exists( 'photo_url', $doctor ) ) {
+					delete_post_thumbnail( (int) $post_id );
+					foreach ( array( '_360_doctor_photo_url', '_360_doctor_photo_id', '_doctor_photo_id', 'doctor_photo', 'doctor_photo_url' ) as $image_key ) {
+						delete_post_meta( (int) $post_id, $image_key );
+					}
 				}
 			}
 		}
 
-		$should_cleanup_missing = ! empty( $seen_doctor_ids ) || ! empty( $seen_doctor_slugs );
+		$should_cleanup_missing = $snapshot_complete && ( ! empty( $seen_doctor_ids ) || ! empty( $seen_doctor_slugs ) );
 		if ( ! $should_cleanup_missing ) {
-			$results['warnings'][] = 'Doctor cleanup skipped: no doctor identifiers were seen in API payload.';
+			$results['warnings'][] = $snapshot_complete
+				? 'Doctor reconciliation skipped: no doctor identifiers were present.'
+				: 'Doctor reconciliation skipped: payload does not prove snapshot completeness.';
 			$results['warnings'][] = sprintf( 'Doctor ID coverage (temp debug): %d with doctor_id, %d without doctor_id.', $doctor_id_present_count, $doctor_id_missing_count );
 			$results['warnings'][] = sprintf( 'Doctor ID key seen in payload (temp debug): %s; first doctor_id value: %s', $doctor_id_key_seen ? 'yes' : 'no', null === $doctor_id_first_value ? '[none]' : $doctor_id_first_value );
 			return $results;
@@ -329,8 +347,8 @@ class Doctor_Sync {
 				true
 			);
 
-			if ( is_wp_error( $updated ) ) {
-				$results['warnings'][] = sprintf( 'Doctor %d could not be drafted during cleanup: %s', $existing_id, $updated->get_error_message() );
+				if ( is_wp_error( $updated ) ) {
+				$results['retryable_failures'][] = sprintf( 'Doctor %d could not be drafted during reconciliation: %s', $existing_id, $updated->get_error_message() );
 				continue;
 			}
 
@@ -573,12 +591,9 @@ class Doctor_Sync {
 			return true;
 		}
 
-		delete_post_meta( $post_id, '_360_clinic_post_id' );
-		delete_post_meta( $post_id, 'clinic_post_id' );
-		delete_post_meta( $post_id, 'clinic_id' );
-		delete_post_meta( $post_id, 'clinic_address' );
-		delete_post_meta( $post_id, 'clinic_addresses' );
-
+		// Preserve the last known relationship when the referenced clinic cannot
+		// be resolved. The caller classifies this as retryable and blocks cursor
+		// advancement, allowing a later run to repair it without data loss.
 		return false;
 	}
 

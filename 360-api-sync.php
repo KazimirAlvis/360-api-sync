@@ -23,6 +23,10 @@ define( 'THREESIXTY_API_SYNC_PATH', plugin_dir_path( __FILE__ ) );
 define( 'THREESIXTY_API_SYNC_URL', plugin_dir_url( __FILE__ ) );
 
 require_once THREESIXTY_API_SYNC_PATH . 'includes/api-client.php';
+require_once THREESIXTY_API_SYNC_PATH . 'includes/sync-lock.php';
+require_once THREESIXTY_API_SYNC_PATH . 'includes/run-status.php';
+require_once THREESIXTY_API_SYNC_PATH . 'includes/snapshot-guard.php';
+require_once THREESIXTY_API_SYNC_PATH . 'includes/remote-auth.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/image-importer.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/clinic-sync.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/doctor-sync.php';
@@ -36,6 +40,7 @@ add_action(
 	'plugins_loaded',
 	static function () {
 		\ThreeSixty\ApiSync\Cron::init();
+		\ThreeSixty\ApiSync\Remote_Auth::init();
 		\ThreeSixty\ApiSync\Settings_Page::init();
 		\ThreeSixty\ApiSync\Remote_Sync_Endpoint::init();
 		\ThreeSixty\ApiSync\Updater::init();

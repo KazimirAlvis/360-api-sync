@@ -21,6 +21,7 @@ class Api_Client {
 		$defaults = array(
 			'api_base_url' => self::DEFAULT_API_BASE_URL,
 			'api_key'      => '',
+			'inbound_sync_secret' => '',
 			'site_slug'    => '',
 		);
 
@@ -36,6 +37,7 @@ class Api_Client {
 			$settings['api_base_url'] = self::DEFAULT_API_BASE_URL;
 		}
 		$settings['api_key']      = sanitize_text_field( (string) $settings['api_key'] );
+		$settings['inbound_sync_secret'] = sanitize_text_field( (string) $settings['inbound_sync_secret'] );
 		$settings['site_slug']    = sanitize_title( (string) $settings['site_slug'] );
 		$settings['enable_mock']  = 0;
 		$settings['enable_dry_run'] = 0;
@@ -170,7 +172,6 @@ class Api_Client {
 					'status'       => $code,
 					'site_slug'    => $site_slug,
 					'api_url'      => esc_url_raw( $api_url ),
-					'body_snippet' => substr( wp_strip_all_tags( $body ), 0, 500 ),
 				)
 			);
 		}

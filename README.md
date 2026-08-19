@@ -45,11 +45,15 @@ Mock file:
 - WordPress REST route:
     - `POST /wp-json/pr360/v1/sync-pull`
 - Authentication:
-    - `x-api-key: API_KEY`
-    - Uses the same API key configured in **360 API Sync** settings for the site.
+    - Configure a separate **Inbound Sync Secret**. The outbound API key is not the preferred inbound credential.
+    - Preferred signed requests send `x-360-timestamp`, a unique `x-360-request-id`, and `x-360-signature`.
+    - The signature is lowercase hex HMAC-SHA256 of `timestamp + "\n" + request_id + "\n" + sha256(raw_body)` using the inbound secret.
+    - Timestamps have a five-minute window and request IDs are single-use during that window.
+    - Temporary compatibility: `x-api-key` may contain the inbound secret. If no inbound secret has been configured, the outbound API key is accepted as a deprecated fallback.
 - Behavior:
     - Triggers `Cron::run_sync( 'remote' )`.
     - Returns HTTP `200` on sync success, `500` on sync failure, `401` on invalid key, `503` when key is not configured.
+    - Returns `409` while another sync owns the lock and `429` when legacy requests exceed the basic rate limit.
 - State options:
     - `360_api_last_sync`
     - `360_api_sync_last_run_result`
@@ -100,6 +104,36 @@ Doctor identity key: `doctor_id` (with `doctor_slug` used for URL/temporary comp
 - Order: fetch payload once, sync clinics, then sync nested doctors
 - Payload safety guard: sync aborts if clinic count is empty or exceeds 2000
 - Sync log page: **360 API Sync → Sync Log**
+
+### Synchronization safety
+
+- Every cron, manual, and remote run must acquire the same non-autoloaded WordPress option-row lock.
+- Acquisition uses atomic `add_option()`. The lock has a unique owner token and a 15-minute expiry. Active runs renew the expiry with an owner-matched SQL heartbeat and invalidate the WordPress option cache after direct SQL changes. Stale recovery and release use compare-and-delete SQL so one run cannot modify or delete another run's lock.
+- Release occurs in a `finally` path. Current lock context and expiry are visible on the settings page and in the stored last-run result.
+- Missing-doctor reconciliation is disabled unless the API explicitly returns boolean `snapshot_complete: true`. The current API/mock contract does not provide that marker, so missing doctors are preserved. Explicit inactive records are still drafted.
+- The upstream API must add `snapshot_complete: true` only for validated, complete authoritative snapshots before missing-record reconciliation can run.
+
+### Run status and cursor rules
+
+Runs are classified as `success`, `warning`, `retryable_entity_failure`, or `fatal_failure`. Only success and genuinely non-blocking warning runs may advance `360_api_last_sync`. Entity persistence, required media, relationship, or reconciliation failures are retryable and prevent advancement. Dry runs never advance it.
+
+### Field presence semantics
+
+For API-managed addresses, reviews, clinic information, phone, website, assessment ID, and clinic/doctor images:
+
+- omitted field: preserve stored data;
+- present empty field: clear canonical and compatibility values;
+- present populated field: update canonical and compatibility values.
+
+An explicit empty image also clears the API-managed featured image reference. Existing compatibility aliases remain during this stage.
+
+### Remote media security
+
+- Downloads use `wp_safe_remote_get()` with redirect limits and WordPress URL validation.
+- Private/unsafe targets are rejected by the safe HTTP API.
+- Downloads are capped at 10 MB and validated from actual file content.
+- Only JPEG, PNG, GIF, and WebP are accepted.
+- SVG imports are disabled because the plugin has no SVG sanitizer.
 
 ## Dry Run Mode
 

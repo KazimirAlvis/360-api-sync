@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Stage 1 sync safety
+
+- Added atomic owner-token synchronization locking with expiry, stale recovery, conflict responses, and safe `finally` release.
+- Disabled missing-doctor reconciliation unless an explicit boolean `snapshot_complete` marker proves a complete authoritative payload.
+- Added explicit run classifications and blocked cursor advancement for retryable entity, relationship, media, cleanup, and fatal failures.
+- Added presence-aware clearing for API-managed contact, address, structured content, review, and image fields while retaining compatibility aliases.
+- Removed unconditional raw address payload logging.
+- Hardened remote images with safe HTTP requests, a 10 MB limit, content validation, raster allowlisting, SSRF protections, and SVG rejection.
+- Added a separate inbound sync secret, HMAC timestamp/request-ID signatures, replay protection, legacy rate limiting, and a deprecated API-key fallback.
+
 ## 1.5.3
 
 - Added the remote sync trigger REST endpoint at `POST /wp-json/pr360/v1/sync-pull` for Lovable and other external orchestrators.

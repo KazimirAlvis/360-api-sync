@@ -12,7 +12,7 @@ class Clinic_Sync {
 	 * @param array<int,array<string,mixed>> $clinics
 	 * @return array<string,mixed>
 	 */
-	public function sync( array $clinics, string $last_sync = '', bool $dry_run = false ): array {
+	public function sync( array $clinics, string $last_sync = '', bool $dry_run = false, ?callable $heartbeat = null ): array {
 		$settings  = Api_Client::get_settings();
 		$site_slug = sanitize_title( (string) ( $settings['site_slug'] ?? '' ) );
 		$invalid_missing_required = 0;
@@ -30,18 +30,25 @@ class Clinic_Sync {
 			'temporary_upgraded' => 0,
 			'images_imported'=> 0,
 			'errors'         => array(),
+			'retryable_failures' => array(),
 			'warnings'       => array(),
 			'max_updated_at' => '',
 		);
 
 		$seen_temp_keys = array();
 
+		$heartbeat_counter = 0;
 		foreach ( $clinics as $clinic ) {
+			if ( $heartbeat && 0 === $heartbeat_counter++ % 25 && ! $heartbeat() ) {
+				$results['errors'][] = 'Synchronization lock ownership was lost during clinic processing.';
+				break;
+			}
 			if ( ! is_array( $clinic ) ) {
 				continue;
 			}
 
 			$clinic = $this->normalize_clinic_payload( $clinic );
+			$clinic['_360_present_keys'] = array_keys( $clinic );
 
 			$organization_id = $this->resolve_organization_id( $clinic );
 			$clinic_name     = $this->resolve_clinic_name( $clinic );
@@ -60,7 +67,7 @@ class Clinic_Sync {
 			// Skip clinics with no name — prevents "Temporary Clinic xxxxxxxx" records.
 			if ( '' === $clinic_name ) {
 				$results['invalid_clinics']++;
-				$results['warnings'][] = sprintf(
+				$results['retryable_failures'][] = sprintf(
 					'Clinic with organization_id "%s" skipped — missing clinic name.',
 					$organization_id
 				);
@@ -76,7 +83,7 @@ class Clinic_Sync {
 			// Skip clinics with no organization_id — do not create temporary records.
 			if ( $is_temporary_input ) {
 				$results['invalid_clinics']++;
-				$results['warnings'][] = sprintf(
+				$results['retryable_failures'][] = sprintf(
 					'Clinic "%s" skipped — missing organization_id.',
 					'' !== $clinic_name ? $clinic_name : 'unknown'
 				);
@@ -142,7 +149,7 @@ class Clinic_Sync {
 				}
 			}
 
-			if ( $this->is_unchanged_since( $item_updated_at, $last_sync ) ) {
+			if ( $this->is_unchanged_since( $item_updated_at, $last_sync ) && ! $this->requests_managed_clear( $clinic ) ) {
 				$needs_address_backfill = $post_id > 0 && $this->should_backfill_addresses( $post_id, $incoming_addresses );
 				$needs_clinic_info_backfill = $post_id > 0 && $this->should_backfill_clinic_info( $post_id, $incoming_clinic_info );
 				$needs_review_backfill  = $post_id > 0 && $this->should_backfill_reviews( $post_id, $incoming_reviews );
@@ -237,11 +244,11 @@ class Clinic_Sync {
 				$results['warnings'][] = sprintf( 'Clinic upgraded from temporary record using organization_id %s.', $organization_id );
 			}
 
-			if ( ! empty( $clinic['logo_url'] ) ) {
+			if ( array_key_exists( 'logo_url', $clinic ) && ! empty( $clinic['logo_url'] ) ) {
 				$image_org_key = '' !== $organization_id ? $organization_id : 'temp-' . substr( $temp_key, 0, 12 );
 				$image_id = Image_Importer::import_clinic_logo( (string) $clinic['logo_url'], $image_org_key, (int) $post_id );
 				if ( is_wp_error( $image_id ) ) {
-					$results['warnings'][] = sprintf( 'Clinic image import failed: %s', $image_id->get_error_message() );
+					$results['retryable_failures'][] = sprintf( 'Clinic image import failed: %s', $image_id->get_error_message() );
 				} elseif ( function_exists( 'set_post_thumbnail' ) && $image_id > 0 ) {
 					$results['images_imported']++;
 					set_post_thumbnail( (int) $post_id, (int) $image_id );
@@ -249,12 +256,17 @@ class Clinic_Sync {
 					update_post_meta( (int) $post_id, '_clinic_logo_id', (int) $image_id );
 					update_post_meta( (int) $post_id, 'clinic_logo_url', esc_url_raw( (string) $clinic['logo_url'] ) );
 				}
+			} elseif ( array_key_exists( 'logo_url', $clinic ) ) {
+				delete_post_thumbnail( (int) $post_id );
+				foreach ( array( '_360_clinic_logo_url', '_360_clinic_logo_id', 'clinic_logo', '_clinic_logo_id', 'clinic_logo_url' ) as $image_key ) {
+					delete_post_meta( (int) $post_id, $image_key );
+				}
 			}
 
 		}
 
 		if ( $invalid_missing_required > 0 ) {
-			$results['warnings'][] = sprintf(
+			$results['retryable_failures'][] = sprintf(
 				'%d invalid clinic records skipped (missing required fields).',
 				$invalid_missing_required
 			);
@@ -428,27 +440,22 @@ class Clinic_Sync {
 		$phone           = $this->resolve_phone( $clinic );
 
 		$meta_map = array(
-			'_360_phone'           => $phone,
-			'_360_website_url'     => esc_url_raw( (string) ( $clinic['website_url'] ?? '' ) ),
 			'_360_google_place_id' => sanitize_text_field( (string) ( $clinic['google_place_id'] ?? '' ) ),
-			'_360_assessment_id'   => sanitize_text_field( (string) ( $clinic['assessment_id'] ?? '' ) ),
 			'_360_updated_at'      => sanitize_text_field( (string) ( $clinic['updated_at'] ?? '' ) ),
-			'clinic_phone'           => $phone,
 			'clinic_bio'             => $bio,
 			'clinic_google_place_id' => sanitize_text_field( (string) ( $clinic['google_place_id'] ?? '' ) ),
-			'clinic_assessment_id'   => sanitize_text_field( (string) ( $clinic['assessment_id'] ?? '' ) ),
-			'clinic_website'         => esc_url_raw( (string) ( $clinic['website_url'] ?? '' ) ),
 			'clinic_updated_at'      => sanitize_text_field( (string) ( $clinic['updated_at'] ?? '' ) ),
 			'google_place_id'        => sanitize_text_field( (string) ( $clinic['google_place_id'] ?? '' ) ),
-			'_cpt360_clinic_phone'   => $phone,
-			'_clinic_website_url'    => esc_url_raw( (string) ( $clinic['website_url'] ?? '' ) ),
-			'_cpt360_assessment_id'  => sanitize_text_field( (string) ( $clinic['assessment_id'] ?? '' ) ),
 			'_cpt360_clinic_bio'     => $bio,
 		);
 
 		foreach ( $meta_map as $key => $value ) {
 			update_post_meta( $post_id, $key, $value );
 		}
+
+		$this->sync_scalar_field( $post_id, $clinic, array( 'phone', 'clinic_phone', 'phone_number' ), array( '_360_phone', 'clinic_phone', '_cpt360_clinic_phone' ), $phone );
+		$this->sync_scalar_field( $post_id, $clinic, array( 'website_url', 'website', 'clinic_website' ), array( '_360_website_url', 'clinic_website', '_clinic_website_url' ), esc_url_raw( (string) ( $clinic['website_url'] ?? $clinic['website'] ?? $clinic['clinic_website'] ?? '' ) ) );
+		$this->sync_scalar_field( $post_id, $clinic, array( 'assessment_id', 'assessmentId' ), array( '_360_assessment_id', 'clinic_assessment_id', '_cpt360_assessment_id' ), sanitize_text_field( (string) ( $clinic['assessment_id'] ?? $clinic['assessmentId'] ?? '' ) ) );
 
 		update_post_meta( $post_id, '_360_temp_key', $temp_key );
 		if ( '' === $organization_id ) {
@@ -463,9 +470,10 @@ class Clinic_Sync {
 			delete_post_meta( $post_id, '_360_is_temporary' );
 		}
 
+		$addresses_present = $this->has_any_key( $clinic, array( 'addresses', 'address', 'clinic_addresses', 'location', 'locations', 'street', 'line1', 'address_line_1' ) );
 		$raw_addresses = $this->collect_raw_addresses( $clinic );
 		$addresses     = $this->normalize_clinic_addresses( $raw_addresses );
-		if ( ! empty( $addresses ) ) {
+		if ( $addresses_present && ! empty( $addresses ) ) {
 			update_post_meta( $post_id, '_360_addresses', $raw_addresses );
 			update_post_meta( $post_id, 'clinic_addresses', $addresses );
 
@@ -507,7 +515,10 @@ class Clinic_Sync {
 					update_post_meta( $post_id, (string) $meta_key, (string) $meta_value );
 				}
 			}
-		} else {
+		} elseif ( $addresses_present ) {
+			delete_post_meta( $post_id, '_360_addresses' );
+			delete_post_meta( $post_id, 'clinic_addresses' );
+			delete_post_meta( $post_id, 'clinic_address' );
 			$address_meta_keys = array(
 				'clinic_city',
 				'clinic_state',
@@ -534,34 +545,78 @@ class Clinic_Sync {
 			}
 		}
 
+		$states_present = $this->has_any_key( $clinic, array( 'states', 'state', 'addresses', 'clinic_addresses' ) );
 		$states = $this->normalize_clinic_states( $clinic );
-		if ( ! empty( $states ) ) {
+		if ( $states_present && ! empty( $states ) ) {
 			update_post_meta( $post_id, '_360_states', $states );
 			update_post_meta( $post_id, 'clinic_states', $states );
 			update_post_meta( $post_id, '_cpt360_clinic_state', (string) $states[0] );
-		} else {
+		} elseif ( $states_present ) {
 			delete_post_meta( $post_id, '_360_states' );
 			delete_post_meta( $post_id, 'clinic_states' );
 			delete_post_meta( $post_id, '_cpt360_clinic_state' );
 		}
 
+		$info_present = $this->has_any_key( $clinic, array( 'clinic_info', 'info', 'about', 'details' ) );
 		$raw_clinic_info = $this->collect_raw_clinic_info( $clinic );
-		if ( ! empty( $raw_clinic_info ) ) {
+		if ( $info_present && ! empty( $raw_clinic_info ) ) {
 			$clinic_info = $this->sanitize_nested_data( $raw_clinic_info );
 			$clinic_info = $this->normalize_clinic_info( is_array( $clinic_info ) ? $clinic_info : array() );
 			update_post_meta( $post_id, '_360_clinic_info', $clinic_info );
 			update_post_meta( $post_id, 'clinic_info', $clinic_info );
-		} else {
+		} elseif ( $info_present ) {
 			delete_post_meta( $post_id, '_360_clinic_info' );
 			delete_post_meta( $post_id, 'clinic_info' );
 		}
 
+		$reviews_present = $this->has_any_key( $clinic, array( 'reviews', 'clinic_reviews', 'testimonials' ) );
 		$raw_reviews = $this->collect_raw_reviews( $clinic );
-		if ( ! empty( $raw_reviews ) ) {
+		if ( $reviews_present && ! empty( $raw_reviews ) ) {
 			$reviews = $this->sanitize_nested_data( $raw_reviews );
 			$reviews = $this->normalize_clinic_reviews( is_array( $reviews ) ? $reviews : array() );
 			update_post_meta( $post_id, '_360_reviews', $reviews );
 			update_post_meta( $post_id, 'clinic_reviews', $reviews );
+		} elseif ( $reviews_present ) {
+			delete_post_meta( $post_id, '_360_reviews' );
+			delete_post_meta( $post_id, 'clinic_reviews' );
+		}
+	}
+
+	private function has_any_key( array $source, array $keys ): bool {
+		foreach ( $keys as $key ) {
+			if ( $this->source_has_key( $source, $key ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private function source_has_key( array $source, string $key ): bool {
+		if ( isset( $source['_360_present_keys'] ) && is_array( $source['_360_present_keys'] ) ) {
+			return in_array( $key, $source['_360_present_keys'], true );
+		}
+		return array_key_exists( $key, $source );
+	}
+
+	private function requests_managed_clear( array $source ): bool {
+		foreach ( array( 'addresses', 'clinic_addresses', 'reviews', 'clinic_reviews', 'logo_url', 'website_url', 'phone', 'assessment_id', 'clinic_info' ) as $key ) {
+			if ( $this->source_has_key( $source, $key ) && ( null === $source[ $key ] || '' === $source[ $key ] || array() === $source[ $key ] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private function sync_scalar_field( int $post_id, array $source, array $source_keys, array $meta_keys, string $value ): void {
+		if ( ! $this->has_any_key( $source, $source_keys ) ) {
+			return;
+		}
+		foreach ( $meta_keys as $meta_key ) {
+			if ( '' === $value ) {
+				delete_post_meta( $post_id, $meta_key );
+			} else {
+				update_post_meta( $post_id, $meta_key, $value );
+			}
 		}
 	}
 
@@ -641,10 +696,6 @@ class Clinic_Sync {
 			if ( '' === $lat || '' === $lng ) {
 				$can_geocode = '' !== trim( $city ) && '' !== trim( $state ) && ( '' !== trim( $street ) || '' !== trim( $zip ) );
 				if ( $can_geocode ) {
-					if ( \defined( 'WP_DEBUG' ) && true === \constant( 'WP_DEBUG' ) ) {
-						error_log( '[360 Sync] Geocoding: ' . $full );
-					}
-
 					$geocoded = $this->geocode_address( $full );
 					if ( isset( $geocoded['lat'], $geocoded['lng'] ) ) {
 						$lat = (string) $geocoded['lat'];
@@ -1513,17 +1564,6 @@ class Clinic_Sync {
 	 * @return array<int|string,mixed>
 	 */
 	private function collect_raw_addresses( array $clinic ): array {
-		// DEBUG: log raw address fields from API payload — remove after confirming.
-		$debug_keys = array( 'clinic_addresses', 'addresses', 'street', 'line1', 'city', 'state', 'zip', 'lat', 'lng', 'latitude', 'longitude' );
-		$debug_data = array();
-		foreach ( $debug_keys as $k ) {
-			if ( array_key_exists( $k, $clinic ) ) {
-				$debug_data[ $k ] = $clinic[ $k ];
-			}
-		}
-		// phpcs:ignore WordPress.PHP.DevelopmentFunctions
-		error_log( '[360-api-sync] address debug for "' . ( $clinic['clinic_name'] ?? $clinic['name'] ?? 'unknown' ) . '": ' . wp_json_encode( $debug_data ) );
-
 		$source = $clinic['clinic_addresses'] ?? ( $clinic['addresses'] ?? array() );
 		$fallback_address = $this->build_fallback_address_from_clinic( $clinic );
 		if ( is_array( $source ) ) {

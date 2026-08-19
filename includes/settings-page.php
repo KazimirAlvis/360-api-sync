@@ -105,6 +105,7 @@ class Settings_Page {
 				'default'           => array(
 					'api_base_url' => $default_api_base_url,
 					'api_key'      => '',
+					'inbound_sync_secret' => '',
 					'site_slug'    => '',
 				),
 			)
@@ -122,9 +123,14 @@ class Settings_Page {
 			$api_base_url = $default_api_base_url;
 		}
 
+		$existing = get_option( '360_api_sync_settings', array() );
+		$existing = is_array( $existing ) ? $existing : array();
+		$api_key = sanitize_text_field( (string) ( $input['api_key'] ?? '' ) );
+		$inbound_secret = sanitize_text_field( (string) ( $input['inbound_sync_secret'] ?? '' ) );
 		return array(
 			'api_base_url' => $api_base_url,
-			'api_key'      => sanitize_text_field( (string) ( $input['api_key'] ?? '' ) ),
+			'api_key'      => '' !== $api_key ? $api_key : sanitize_text_field( (string) ( $existing['api_key'] ?? '' ) ),
+			'inbound_sync_secret' => '' !== $inbound_secret ? $inbound_secret : sanitize_text_field( (string) ( $existing['inbound_sync_secret'] ?? '' ) ),
 			'site_slug'    => sanitize_title( (string) ( $input['site_slug'] ?? '' ) ),
 		);
 	}
@@ -223,13 +229,20 @@ class Settings_Page {
 					<tr>
 						<th scope="row"><label for="360_api_sync_api_key"><?php esc_html_e( 'API Key', '360-api-sync' ); ?></label></th>
 						<td>
-							<input name="360_api_sync_settings[api_key]" id="360_api_sync_api_key" type="text" class="regular-text" value="<?php echo esc_attr( (string) $settings['api_key'] ); ?>" />
+							<input name="360_api_sync_settings[api_key]" id="360_api_sync_api_key" type="password" class="regular-text" value="" autocomplete="new-password" placeholder="<?php echo empty( $settings['api_key'] ) ? esc_attr__( 'Not configured', '360-api-sync' ) : esc_attr__( 'Configured — enter a new value to replace', '360-api-sync' ); ?>" />
 						</td>
 					</tr>
 					<tr>
 						<th scope="row"><label for="360_api_sync_site_slug"><?php esc_html_e( 'Site Slug', '360-api-sync' ); ?></label></th>
 						<td>
 							<input name="360_api_sync_settings[site_slug]" id="360_api_sync_site_slug" type="text" class="regular-text" value="<?php echo esc_attr( (string) $settings['site_slug'] ); ?>" placeholder="knee-pain" />
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="360_api_sync_inbound_secret"><?php esc_html_e( 'Inbound Sync Secret', '360-api-sync' ); ?></label></th>
+						<td>
+							<input name="360_api_sync_settings[inbound_sync_secret]" id="360_api_sync_inbound_secret" type="password" class="regular-text" value="" autocomplete="new-password" placeholder="<?php echo empty( $settings['inbound_sync_secret'] ) ? esc_attr__( 'Not configured', '360-api-sync' ) : esc_attr__( 'Configured — enter a new value to replace', '360-api-sync' ); ?>" />
+							<p class="description"><?php esc_html_e( 'Separate secret for signed or legacy remote sync triggers. If empty, the API key fallback remains temporarily available and deprecated.', '360-api-sync' ); ?></p>
 						</td>
 					</tr>
 				</table>
@@ -239,6 +252,8 @@ class Settings_Page {
 			<hr />
 
 			<h2><?php esc_html_e( 'Sync State', '360-api-sync' ); ?></h2>
+			<?php $lock_state = Sync_Lock::state(); ?>
+			<p><strong><?php esc_html_e( 'Sync Lock:', '360-api-sync' ); ?></strong> <?php echo empty( $lock_state ) ? esc_html__( 'Available', '360-api-sync' ) : esc_html( sprintf( 'Active (%s, expires %s UTC)', (string) ( $lock_state['context'] ?? 'unknown' ), gmdate( 'Y-m-d H:i:s', (int) ( $lock_state['expires_at'] ?? 0 ) ) ) ); ?></p>
 			<p>
 				<strong><?php esc_html_e( 'Last Sync Time:', '360-api-sync' ); ?></strong>
 				<?php echo ! empty( $last_sync_time ) ? esc_html( $last_sync_time ) : esc_html__( 'Not synced yet', '360-api-sync' ); ?>
