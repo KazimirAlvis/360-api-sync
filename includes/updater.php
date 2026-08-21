@@ -113,19 +113,27 @@ class Updater {
 			return $source;
 		}
 
-		$plugin = (string) ( $hook_extra['plugin'] ?? '' );
-		if ( '' !== $plugin && plugin_basename( THREESIXTY_API_SYNC_PATH . '360-api-sync.php' ) !== $plugin ) {
+		$source_path     = untrailingslashit( $source );
+		$source_basename = basename( $source_path );
+		$plugin          = (string) ( $hook_extra['plugin'] ?? '' );
+		$expected_plugin = plugin_basename( THREESIXTY_API_SYNC_PATH . '360-api-sync.php' );
+		$has_bootstrap   = is_file( $source_path . '/360-api-sync.php' );
+		$name_matches    = 1 === preg_match( '/^(?:360-api-sync|360-api-sync-.+)$/i', $source_basename );
+
+		if ( ! $has_bootstrap || ( $expected_plugin !== $plugin && ( '' !== $plugin || ! $name_matches ) ) ) {
 			return $source;
 		}
 
-		$source_basename = basename( $source );
 		if ( self::SLUG === $source_basename ) {
-			return $source;
+			return trailingslashit( $source_path );
 		}
 
-		$target = trailingslashit( dirname( $source ) ) . self::SLUG;
-		if ( @rename( $source, $target ) ) {
-			return $target;
+		$target = trailingslashit( dirname( $source_path ) ) . self::SLUG;
+		if ( file_exists( $target ) ) {
+			return $source;
+		}
+		if ( @rename( $source_path, $target ) ) {
+			return trailingslashit( $target );
 		}
 
 		return $source;
