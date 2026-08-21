@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.5 — Stage 2 Platform Core integration
+
+- Integrated Platform Core relationship persistence and lifecycle events while retaining legacy relationship fallback behavior.
+- Isolated updater source handling so unrelated plugin installations are never claimed or replaced.
+
 ## 1.5.4 — Stage 1 sync safety
 
 - Added per-run IDs across results, lock diagnostics, logs, and admin reporting.
