@@ -28,6 +28,7 @@ require_once THREESIXTY_API_SYNC_PATH . 'includes/run-status.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/snapshot-guard.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/remote-auth.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/image-importer.php';
+require_once THREESIXTY_API_SYNC_PATH . 'includes/organization-id-mode.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/clinic-sync.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/doctor-sync.php';
 require_once THREESIXTY_API_SYNC_PATH . 'includes/sync-log.php';
