@@ -24,7 +24,9 @@ function wp_schedule_single_event() { return true; }
 function esc_url_raw( $url ) { return filter_var( $url, FILTER_SANITIZE_URL ); }
 function wp_http_validate_url( $url ) { $host = parse_url( $url, PHP_URL_HOST ); return (bool) filter_var( $url, FILTER_VALIDATE_URL ) && ! in_array( $host, array( 'localhost', '127.0.0.1' ), true ); }
 function wp_parse_url( $url, $component ) { return parse_url( $url, $component ); }
-function get_post_meta() { return ''; }
+$test_post_meta = array();
+function get_post_meta( $id, $key, $single = true ) { global $test_post_meta; return $test_post_meta[ $id ][ $key ] ?? ''; }
+function update_post_meta( $id, $key, $value ) { global $test_post_meta; $test_post_meta[ $id ][ $key ] = $value; return true; }
 
 class WP_Error {
 	private $code;
@@ -67,6 +69,22 @@ require dirname( __DIR__ ) . '/includes/api-client.php';
 require dirname( __DIR__ ) . '/includes/remote-auth.php';
 
 function expect_true( $condition, $message ) { if ( ! $condition ) { throw new RuntimeException( $message ); } }
+require dirname( __DIR__ ) . '/includes/organization-id-mode.php';
+$mode_class = \ThreeSixty\ApiSync\Organization_Id_Mode::class;
+update_post_meta( 42, '_360_organization_id', 'original-id' );
+expect_true( $mode_class::needs_update( 42, array( 'organization_id_mode' => 'global' ) ), 'global mode backfills existing record' );
+$mode_class::persist( 42, array( 'organization_id_mode' => 'global' ) );
+expect_true( 'global' === get_post_meta( 42, $mode_class::META_KEY ), 'global mode saved' );
+expect_true( 'original-id' === get_post_meta( 42, '_360_organization_id' ), 'routing does not replace identity' );
+expect_true( ! $mode_class::needs_update( 42, array( 'organization_id_mode' => 'global' ) ), 'unchanged mode skips' );
+$mode_class::persist( 42, array() );
+$mode_class::persist( 42, array( 'organization_id_mode' => null ) );
+$mode_class::persist( 42, array( 'organization_id_mode' => 'invalid' ) );
+expect_true( 'global' === get_post_meta( 42, $mode_class::META_KEY ), 'missing or invalid mode preserves existing metadata' );
+$mode_class::persist( 42, array( 'organization_id_mode' => 'api' ) );
+expect_true( 'api' === get_post_meta( 42, $mode_class::META_KEY ), 'switch back to API mode' );
+expect_true( $mode_class::needs_update( 0, array( 'organization_id_mode' => 'api' ) ), 'new explicit-mode record is not skipped' );
+
 
 $first = \ThreeSixty\ApiSync\Sync_Lock::acquire( 'cron', 'run-123' );
 $second = \ThreeSixty\ApiSync\Sync_Lock::acquire( 'remote' );
