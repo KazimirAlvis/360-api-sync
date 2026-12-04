@@ -158,7 +158,8 @@ class Clinic_Sync {
 				$needs_clinic_info_backfill = $post_id > 0 && $this->should_backfill_clinic_info( $post_id, $incoming_clinic_info );
 				$needs_review_backfill  = $post_id > 0 && $this->should_backfill_reviews( $post_id, $incoming_reviews );
 
-				if ( $post_id > 0 && ! $needs_address_backfill && ! $needs_clinic_info_backfill && ! $needs_review_backfill ) {
+				$needs_mode_update = $post_id > 0 && Organization_Id_Mode::needs_update( $post_id, $clinic );
+				if ( $post_id > 0 && ! $needs_address_backfill && ! $needs_clinic_info_backfill && ! $needs_review_backfill && ! $needs_mode_update ) {
 					$results['skipped_unchanged']++;
 					continue;
 				}
@@ -170,6 +171,9 @@ class Clinic_Sync {
 					}
 					if ( $needs_clinic_info_backfill ) {
 						$backfill_targets[] = 'clinic info';
+					}
+					if ( $needs_mode_update ) {
+						$backfill_targets[] = 'organization ID mode';
 					}
 					if ( $needs_review_backfill ) {
 						$backfill_targets[] = 'reviews';
@@ -445,6 +449,7 @@ class Clinic_Sync {
 	 */
 	private function save_meta( int $post_id, array $clinic, string $organization_id, string $temp_key ): void {
 		$organization_id = sanitize_text_field( $organization_id );
+		Organization_Id_Mode::persist( $post_id, $clinic );
 		$bio             = wp_kses_post( (string) ( $clinic['bio'] ?? '' ) );
 		$phone           = $this->resolve_phone( $clinic );
 
