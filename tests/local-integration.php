@@ -105,6 +105,22 @@ try {
 	$doctor_sync->sync( array( array( 'organization_id' => $organization_id, 'doctors' => array( $doctor_photo ) ) ) );
 	stage1_expect( $photo_attachment === (int) get_post_meta( $doctor_id, '_doctor_photo_id', true ), 'doctor changed photo synchronizes aliases' );
 
+
+	// The new mode must backfill even when the payload timestamp is unchanged.
+	$old_time = '2020-01-01T00:00:00Z';
+	$cursor = '2030-01-01T00:00:00Z';
+	foreach ( array( 'global', 'api' ) as $mode ) {
+		$clinic_mode = array( 'organization_id' => $organization_id, 'organization_id_mode' => $mode, 'clinic_name' => 'Stage 1 Test Clinic ' . $suffix, 'updated_at' => $old_time );
+		$doctor_mode = array_merge( $doctor_base, array( 'organization_id_mode' => $mode, 'updated_at' => $old_time ) );
+		$clinic_sync->sync( array( $clinic_mode ), $cursor );
+		$mode_result = $doctor_sync->sync( array( array_merge( $clinic_mode, array( 'doctors' => array( $doctor_mode ) ) ) ), $cursor );
+		stage1_expect( $mode === get_post_meta( $clinic_id, '_360_organization_id_mode', true ), 'clinic mode saved: ' . $mode );
+		stage1_expect( $mode === get_post_meta( $doctor_id, '_360_organization_id_mode', true ), 'doctor mode saved: ' . $mode );
+		stage1_expect( $organization_id === get_post_meta( $clinic_id, '_360_organization_id', true ), 'clinic identity preserved' );
+		stage1_expect( $organization_id === get_post_meta( $doctor_id, '_360_organization_id', true ), 'doctor identity preserved' );
+		stage1_expect( empty( $mode_result['retryable_failures'] ), 'mode change preserves relationship' );
+	}
+
 	$doctor_inactive = $doctor_base; $doctor_inactive['status'] = 'inactive'; $doctor_inactive['updated_at'] = '2020-01-01T00:00:00Z';
 	$doctor_sync->sync( array( array( 'organization_id' => $organization_id, 'doctors' => array( $doctor_inactive ) ) ), '2030-01-01T00:00:00Z' );
 	stage1_expect( 'draft' === get_post_status( $doctor_id ), 'explicit inactive doctor drafts despite old timestamp' );
