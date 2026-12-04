@@ -148,15 +148,6 @@ class Doctor_Sync {
 					$results['max_updated_at'] = $item_updated_at;
 				}
 
-				$doctor_is_active = $this->is_api_doctor_active( $doctor );
-				$photo_clear_requested = array_key_exists( 'photo_url', $doctor ) && ( null === $doctor['photo_url'] || '' === $doctor['photo_url'] );
-				if ( $doctor_is_active && $this->is_unchanged_since( $item_updated_at, $last_sync ) && ! $photo_clear_requested ) {
-					$results['skipped_unchanged']++;
-					continue;
-				}
-
-				$results['processed']++;
-
 				$post_id = 0;
 				if ( '' !== $temp_key ) {
 					$post_id = $this->find_by_temp_key( $temp_key );
@@ -166,6 +157,16 @@ class Doctor_Sync {
 					$allow_slug_match = $identity_total <= 1;
 					$post_id          = $this->find_doctor_post_id( $doctor_slug, $doctor_id, $allow_slug_match );
 				}
+
+				$doctor_is_active = $this->is_api_doctor_active( $doctor );
+				$photo_clear_requested = array_key_exists( 'photo_url', $doctor ) && ( null === $doctor['photo_url'] || '' === $doctor['photo_url'] );
+				if ( $doctor_is_active && $this->is_unchanged_since( $item_updated_at, $last_sync ) && ! $photo_clear_requested && ! Organization_Id_Mode::needs_update( $post_id, $doctor ) ) {
+					$results['skipped_unchanged']++;
+					continue;
+				}
+
+				$results['processed']++;
+
 
 				if ( ! $doctor_is_active ) {
 					if ( $post_id > 0 ) {
@@ -544,6 +545,7 @@ class Doctor_Sync {
 		$doctor_id       = $this->resolve_doctor_id( $doctor );
 		$doctor_bio      = wp_kses_post( (string) ( $doctor['bio'] ?? '' ) );
 		$organization_id = sanitize_text_field( (string) ( $doctor['organization_id'] ?? '' ) );
+		Organization_Id_Mode::persist( $post_id, $doctor );
 
 		$meta_map = array(
 			'_360_doctor_id'       => $doctor_id,
